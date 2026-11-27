@@ -23,18 +23,28 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -43,7 +53,13 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.profiledev.ui.theme.ProfileDevTheme
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 data class ProjectUi(
     val id: Int,
@@ -52,6 +68,110 @@ data class ProjectUi(
     val technologies: String
 )
 
+fun sampleProjects(): List<ProjectUi> {
+    return listOf(
+        ProjectUi(
+            id = 1,
+            title = "Product Explorer",
+            description = "Application Android de catalogue de produits avec écran d'accueil, détail et liste.",
+            technologies = "Kotlin • Jetpack Compose"
+        ),
+        ProjectUi(
+            id = 2,
+            title = "Profil développeur",
+            description = "Première fiche profil avec des composables réutilisables et des previews.",
+            technologies = "Kotlin • Jetpack Compose"
+        ),
+        ProjectUi(
+            id = 3,
+            title = "Application Flutter",
+            description = "Application mobile multiplateforme réalisée en TP.",
+            technologies = "Dart • Flutter"
+        )
+    )
+}
+
+data class ProfileUiState(
+    val projects: List<ProjectUi> = emptyList(),
+    val searchQuery: String = "",
+    val showOnlyFavorites: Boolean = false,
+    val favoriteProjectIds: List<Int> = emptyList()
+)
+
+class ProfileViewModel : ViewModel() {
+    private val allProjects: List<ProjectUi> = sampleProjects()
+
+    private val _uiState = MutableStateFlow(
+        ProfileUiState(projects = allProjects)
+    )
+
+    val uiState: StateFlow<ProfileUiState> = _uiState.asStateFlow()
+
+    private fun filterProjects(
+        searchQuery: String,
+        showOnlyFavorites: Boolean,
+        favoriteProjectIds: List<Int>
+    ): List<ProjectUi> {
+        return allProjects.filter { project ->
+            val matchesSearch =
+                project.title.contains(searchQuery, ignoreCase = true) ||
+                        project.technologies.contains(searchQuery, ignoreCase = true) ||
+                        project.description.contains(searchQuery, ignoreCase = true)
+            val matchesFavorites =
+                !showOnlyFavorites || favoriteProjectIds.contains(project.id)
+            matchesSearch && matchesFavorites
+        }
+    }
+
+    fun onSearchQueryChange(newValue: String) {
+        _uiState.update { currentState ->
+            currentState.copy(
+                searchQuery = newValue,
+                projects = filterProjects(
+                    searchQuery = newValue,
+                    showOnlyFavorites = currentState.showOnlyFavorites,
+                    favoriteProjectIds = currentState.favoriteProjectIds
+                )
+            )
+        }
+    }
+
+    fun onToggleFavoritesFilter() {
+        _uiState.update { currentState ->
+            val newShowOnlyFavorites = !currentState.showOnlyFavorites
+
+            currentState.copy(
+                showOnlyFavorites = newShowOnlyFavorites,
+                projects = filterProjects(
+                    searchQuery = currentState.searchQuery,
+                    showOnlyFavorites = newShowOnlyFavorites,
+                    favoriteProjectIds = currentState.favoriteProjectIds
+                )
+            )
+        }
+    }
+
+    fun onFavoriteClick(projectId: Int) {
+        _uiState.update { currentState ->
+            val newFavoriteIds =
+                if (currentState.favoriteProjectIds.contains(projectId)) {
+                    currentState.favoriteProjectIds - projectId
+                } else {
+                    currentState.favoriteProjectIds + projectId
+                }
+
+            currentState.copy(
+                favoriteProjectIds = newFavoriteIds,
+                projects = filterProjects(
+                    searchQuery = currentState.searchQuery,
+                    showOnlyFavorites = currentState.showOnlyFavorites,
+                    favoriteProjectIds = newFavoriteIds
+                )
+            )
+        }
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,7 +179,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             ProfileDevTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    ProfileScreen(modifier = Modifier.padding(innerPadding))
+                    ProfileContainer(modifier = Modifier.padding(innerPadding))
                 }
             }
         }
@@ -67,9 +187,35 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
+fun ProfileContainer(
+    modifier: Modifier = Modifier,
+    viewModel: ProfileViewModel = viewModel()
+) {
+    val uiState by viewModel.uiState.collectAsState()
+
+    ProfileScreen(
+        projects = uiState.projects,
+        searchQuery = uiState.searchQuery,
+        onSearchQueryChange = viewModel::onSearchQueryChange,
+        showOnlyFavorites = uiState.showOnlyFavorites,
+        onToggleFavoritesFilter = viewModel::onToggleFavoritesFilter,
+        favoriteProjectIds = uiState.favoriteProjectIds,
+        onFavoriteClick = viewModel::onFavoriteClick,
+        modifier = modifier
+    )
+}
+
+@Composable
 fun ProfileScreen(
-    isAvailable: Boolean = true,
-    modifier: Modifier = Modifier
+    projects: List<ProjectUi>,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    showOnlyFavorites: Boolean,
+    onToggleFavoritesFilter: () -> Unit,
+    favoriteProjectIds: List<Int>,
+    onFavoriteClick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+    isAvailable: Boolean = true
 ) {
     ProfileCard(
         name = "Elsa Letellier",
@@ -78,26 +224,13 @@ fun ProfileScreen(
                 "recherche une alternance pour mettre en pratique mes compétences en conception et " +
                 "développement logiciel.",
         skills = listOf("NodeJs + React", "Java", "Anglais", "Kotlin", "Jetpack Compose", "Flutter"),
-        projects = listOf(
-            ProjectUi(
-                id = 1,
-                title = "Product Explorer",
-                description = "Application Android de catalogue de produits avec écran d'accueil, détail et liste.",
-                technologies = "Kotlin • Jetpack Compose"
-            ),
-            ProjectUi(
-                id = 2,
-                title = "Profil développeur",
-                description = "Première fiche profil avec des composables réutilisables et des previews.",
-                technologies = "Kotlin • Jetpack Compose"
-            ),
-            ProjectUi(
-                id = 3,
-                title = "Application Flutter",
-                description = "Application mobile multiplateforme réalisée en TP.",
-                technologies = "Dart • Flutter"
-            )
-        ),
+        projects = projects,
+        searchQuery = searchQuery,
+        onSearchQueryChange = onSearchQueryChange,
+        showOnlyFavorites = showOnlyFavorites,
+        onToggleFavoritesFilter = onToggleFavoritesFilter,
+        favoriteProjectIds = favoriteProjectIds,
+        onFavoriteClick = onFavoriteClick,
         email = "elsa.letellier@email.com",
         isAvailable = isAvailable,
         onContactClick = {
@@ -121,6 +254,12 @@ fun ProfileCard(
     description: String,
     skills: List<String>,
     projects: List<ProjectUi>,
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    showOnlyFavorites: Boolean,
+    onToggleFavoritesFilter: () -> Unit,
+    favoriteProjectIds: List<Int>,
+    onFavoriteClick: (Int) -> Unit,
     email: String,
     isAvailable: Boolean,
     onContactClick: () -> Unit,
@@ -169,42 +308,60 @@ fun ProfileCard(
                     style = MaterialTheme.typography.titleMedium
                 )
             }
-            items(
-                items = projects,
-                key = { project -> project.id }
-            ) { project ->
-                ProjectCard(project = project)
+            item {
+                ProjectSearchField(
+                    searchQuery = searchQuery,
+                    onSearchQueryChange = onSearchQueryChange,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
             item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.Email,
-                        contentDescription = "Contact"
-                    )
+                Button(onClick = onToggleFavoritesFilter) {
                     Text(
-                        text = "Contact :",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(start = 8.dp)
+                        text = if (showOnlyFavorites) {
+                            "Afficher tous les projets"
+                        } else {
+                            "Afficher uniquement les favoris"
+                        }
                     )
                 }
             }
             item {
-                ContactField(
+                Text(
+                    text = if (projects.size > 1) {
+                        "${projects.size} projets affichés"
+                    } else {
+                        "${projects.size} projet affiché"
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            if (projects.isEmpty()) {
+                item {
+                    Text(
+                        text = "Aucun projet ne correspond à votre recherche",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+            items(
+                items = projects,
+                key = { project -> project.id }
+            ) { project ->
+                ProjectCard(
+                    project = project,
+                    isFavorite = favoriteProjectIds.contains(project.id),
+                    onFavoriteClick = {
+                        onFavoriteClick(project.id)
+                    }
+                )
+            }
+            item {
+                ContactSection(
                     email = email,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-            item {
-                AvailabilityBanner(
                     isAvailable = isAvailable,
-                    onClick = onAvailabilityClick
-                )
-            }
-            item {
-                ActionButton(
-                    text = "Contacter",
-                    onClick = onContactClick,
-                    modifier = Modifier.fillMaxWidth()
+                    onContactClick = onContactClick,
+                    onAvailabilityClick = onAvailabilityClick
                 )
             }
         }
@@ -292,8 +449,46 @@ fun SkillItem(
 }
 
 @Composable
+fun ProjectSearchField(
+    searchQuery: String,
+    onSearchQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    OutlinedTextField(
+        value = searchQuery,
+        onValueChange = onSearchQueryChange,
+        label = {
+            Text(text = "Rechercher un projet ou une technologie")
+        },
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Default.Search,
+                contentDescription = null
+            )
+        },
+        trailingIcon = {
+            if (searchQuery.isNotEmpty()) {
+                IconButton(
+                    onClick = {
+                        onSearchQueryChange("")
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Clear,
+                        contentDescription = "Effacer la recherche"
+                    )
+                }
+            }
+        },
+        modifier = modifier
+    )
+}
+
+@Composable
 fun ProjectCard(
     project: ProjectUi,
+    isFavorite: Boolean,
+    onFavoriteClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Card(
@@ -309,10 +504,30 @@ fun ProjectCard(
         Column(
             modifier = Modifier.padding(16.dp)
         ) {
-            Text(
-                text = project.title,
-                style = MaterialTheme.typography.titleLarge
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = project.title,
+                    style = MaterialTheme.typography.titleLarge
+                )
+                IconButton(onClick = onFavoriteClick) {
+                    Icon(
+                        imageVector = if (isFavorite) {
+                            Icons.Default.Favorite
+                        } else {
+                            Icons.Default.FavoriteBorder
+                        },
+                        contentDescription = if (isFavorite) {
+                            "Retirer des favoris"
+                        } else {
+                            "Ajouter aux favoris"
+                        }
+                    )
+                }
+            }
             Text(
                 text = project.technologies,
                 style = MaterialTheme.typography.bodyMedium,
@@ -322,6 +537,63 @@ fun ProjectCard(
             Text(
                 text = project.description,
                 style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
+}
+
+@Composable
+fun ContactSection(
+    email: String,
+    isAvailable: Boolean,
+    onContactClick: () -> Unit,
+    onAvailabilityClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    // État local : afficher ou masquer les informations de contact.
+    var showContact by rememberSaveable { mutableStateOf(false) }
+
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                imageVector = Icons.Default.Email,
+                contentDescription = "Contact"
+            )
+            Text(
+                text = "Contact :",
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(start = 8.dp)
+            )
+        }
+        Button(
+            onClick = {
+                showContact = !showContact
+            }
+        ) {
+            Text(
+                text = if (showContact) {
+                    "Masquer les informations de contact"
+                } else {
+                    "Afficher les informations de contact"
+                }
+            )
+        }
+        if (showContact) {
+            ContactField(
+                email = email,
+                modifier = Modifier.fillMaxWidth()
+            )
+            AvailabilityBanner(
+                isAvailable = isAvailable,
+                onClick = onAvailabilityClick
+            )
+            ActionButton(
+                text = "Contacter",
+                onClick = onContactClick,
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }
@@ -390,26 +662,40 @@ fun ActionButton(
     }
 }
 
-@Preview(showBackground = true)
+@Preview(
+    showBackground = true,
+    name = "Recherche vide - aucun favori"
+)
 @Composable
-fun ProfileScreenAvailablePreview() {
-    ProfileDevTheme {
-        ProfileScreen(isAvailable = true)
+fun ProfileScreenDefaultPreview() {
+    ProfileDevTheme(darkTheme = false) {
+        ProfileScreen(
+            projects = sampleProjects(),
+            searchQuery = "",
+            onSearchQueryChange = {},
+            showOnlyFavorites = false,
+            onToggleFavoritesFilter = {},
+            favoriteProjectIds = emptyList(),
+            onFavoriteClick = {}
+        )
     }
 }
 
-@Preview(showBackground = true)
+@Preview(
+    showBackground = true,
+    name = "Recherche active - favoris - Dark Theme"
+)
 @Composable
-fun ProfileScreenUnavailablePreview() {
-    ProfileDevTheme {
-        ProfileScreen(isAvailable = false)
-    }
-}
-
-@Preview(showBackground = true, name = "Dark Theme")
-@Composable
-fun ProfileScreenDarkPreview() {
+fun ProfileScreenFavoritesPreview() {
     ProfileDevTheme(darkTheme = true) {
-        ProfileScreen(isAvailable = true)
+        ProfileScreen(
+            projects = sampleProjects().take(2),
+            searchQuery = "Kotlin",
+            onSearchQueryChange = {},
+            showOnlyFavorites = true,
+            onToggleFavoritesFilter = {},
+            favoriteProjectIds = listOf(1, 2),
+            onFavoriteClick = {}
+        )
     }
 }

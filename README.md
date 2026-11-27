@@ -1,52 +1,71 @@
-# Profil développeur Compose – Version 2
+# Profil développeur interactif – Version 3
 
-## Description courte
+## Description de l'application
 
-Cette application Android affiche le profil d'une développeuse sur un seul écran. C'est une évolution de la première fiche profil.
-On y trouve un avatar, le nom, le rôle, une courte description, une liste de compétences, une liste de projets et une zone de contact avec la disponibilité et un bouton "Contacter".
-Les données sont locales et écrites directement dans le code Kotlin. Les clics appellent des callbacks vides.
+Cette application Android affiche le profil d'une développeuse : avatar, nom, rôle, description, compétences, projets et contact. C'est une évolution de la version 2.
+L'application est maintenant interactive :
+- rechercher un projet par son titre, une technologie ou sa description ;
+- ajouter ou retirer un projet des favoris (icône cœur) ;
+- afficher tous les projets ou uniquement les favoris ;
+- voir le nombre de projets affichés, qui change avec la recherche et le filtre ;
+- afficher ou masquer les informations de contact.
 
-## Composants Compose utilisés
+Les données restent locales et écrites dans le code Kotlin.
 
-- Text : nom, rôle, description, titres de sections, bannière de disponibilité
-- Button : bouton "Contacter" (ActionButton)
-- Icon : icône Email à côté du titre "Contact :"
-- Image : avatar placeholder (icône Person)
-- Card : ProjectCard
-- OutlinedTextField en lecture seule : email (ContactField)
+## États gérés par l'application
 
-## Layouts utilisés
+Dans le ViewModel (classe ProfileUiState) :
+- searchQuery : le texte de recherche
+- showOnlyFavorites : le filtre "favoris uniquement"
+- favoriteProjectIds : les identifiants des projets favoris
+- projects : la liste de projets affichée (filtrée)
 
-- Column : nom et rôle, contenu des cartes projet
-- Row : avatar à côté du nom et du rôle (ProfileHeader), icône à côté du titre "Contact :"
-- Box : avatar avec un badge "Dispo" / "Indispo" superposé (ProfileAvatar)
-- Spacer : espaces dans le header et les cartes
-- Surface : la fiche (ProfileCard), l'avatar, le badge et les compétences (SkillItem)
+Dans un composable (état local) :
+- showContact : afficher ou masquer les informations de contact
 
-## Listes avec LazyColumn et LazyRow
+## État local
 
-Le contenu de la fiche (ProfileCard) est une LazyColumn. Les éléments fixes sont ajoutés avec item { } et les projets avec items(projects, key = { it.id }), chaque projet étant affiché par le composable réutilisable ProjectCard.
-Les compétences sont affichées dans une LazyRow qui défile horizontalement, avec le composable réutilisable SkillItem pour chaque compétence.
-"Lazy" veut dire que Compose ne compose que les éléments visibles à l'écran, puis les suivants au fur et à mesure du scroll.
-ProjectCard et SkillItem reçoivent leurs données en paramètres : la liste se contente de les appeler pour chaque élément, ce qui évite la duplication de code.
+> Quel état avez-vous conservé directement dans un composable et pourquoi ?
 
-## Choix du thème
+L'état showContact est conservé dans le composable ContactSection avec rememberSaveable { mutableStateOf(false) }.
+C'est un simple état d'affichage qui ne concerne que cette zone de l'écran : il n'a pas d'impact sur les projets ni sur le reste de l'application, donc il n'a pas besoin d'être dans le ViewModel. rememberSaveable permet de garder la valeur si l'écran est recréé (rotation par exemple).
 
-Le thème ProfileDevTheme définit un colorScheme bleu pour le mode clair et un colorScheme adapté pour le mode sombre. Les couleurs dynamiques d'Android 12 ont été retirées pour garder la même identité visuelle sur tous les téléphones.
-Une typographie personnalisée (ProfileTypography) et des formes arrondies (ProfileShapes) sont utilisées via MaterialTheme.colorScheme, MaterialTheme.typography et MaterialTheme.shapes.
-Les couleurs écrites en dur de la bannière de disponibilité ont été remplacées par les couleurs du thème (primary, error et background) pour rester lisibles en clair comme en sombre.
-Trois previews : disponible, indisponible et thème sombre.
+## State Hoisting
 
-## Captures
+> Pourquoi votre composable d'écran principal peut-il être considéré comme stateless ?
 
-Previews en thème clair (disponible / indisponible) :
+ProfileScreen ne stocke aucun état principal : il reçoit les valeurs (projects, searchQuery, showOnlyFavorites, favoriteProjectIds) en paramètres et les actions de l'utilisateur sous forme de callbacks (onSearchQueryChange, onToggleFavoritesFilter, onFavoriteClick). Il ne fait qu'afficher et signaler les événements, il ne décide pas comment l'état est stocké. C'est pour ça qu'il peut être utilisé directement dans les previews avec des valeurs fixes.
 
-![Capture thème clair](CaptureEcranClair.png)
+## ViewModel
 
-Preview en thème sombre :
+> Quel est le rôle de votre ViewModel dans cette application ?
 
-![Capture thème sombre](CaptureEcranSombre.png)
+ProfileViewModel gère l'état principal de l'écran. Il contient la liste complète des projets, et il met à jour l'état quand l'utilisateur tape une recherche, active ou désactive le filtre favoris, ou ajoute / retire un favori. À chaque action, il recalcule la liste des projets affichés avec la fonction filterProjects. Il ne dépend d'aucun composant Compose.
 
-## Quelles notions du chapitre Compose UI avez-vous réutilisées dans cette application ?
+## StateFlow
 
-J'ai réutilisé les composants fondamentaux (Text, Button, Icon, Image, Card, OutlinedTextField), les layouts (Column, Row, Box, Spacer, Surface), les listes modernes avec LazyColumn et LazyRow et des cartes réutilisables (ProjectCard, SkillItem). J'ai découpé l'écran en hiérarchie : l'écran contient une fiche, la fiche contient des sections (en-tête, compétences, projets, contact) et chaque section contient des composants plus petits. J'ai aussi appliqué Material Design 3 avec un thème personnalisé (couleurs, typographie, formes) et un rendu clair / sombre.
+> Comment l'interface est-elle informée lorsqu'un état change ?
+
+Le ViewModel garde un MutableStateFlow privé (_uiState) qu'il est le seul à pouvoir modifier, et expose une version publique en lecture seule (uiState, un StateFlow). Quand une action arrive, il publie un nouvel état avec update { copy(...) }.
+Le container collecte ce StateFlow avec collectAsState() : à chaque nouvel état publié, Compose recompose l'écran avec les nouvelles valeurs, et l'interface se met à jour toute seule.
+
+## Organisation du code
+
+- ProjectUi : les données d'un projet (id, title, description, technologies)
+- ProfileUiState : l'état de l'écran (projets affichés, recherche, filtre, favoris)
+- ProfileViewModel : gère l'état et les actions (recherche, filtre, favoris)
+- ProfileContainer : récupère le ViewModel, collecte le StateFlow et transmet l'état et les fonctions du ViewModel à l'écran
+- ProfileScreen : écran principal stateless, reçoit les valeurs et les callbacks
+- ProfileCard : la fiche qui affiche tout le contenu dans une LazyColumn
+- ProjectSearchField : le champ de recherche
+- ProjectCard : la carte d'un projet avec son bouton favori
+- ContactSection : la zone de contact avec son état local (afficher / masquer)
+- ProfileHeader, ProfileAvatar, SkillItem, ContactField, AvailabilityBanner, ActionButton : composables réutilisés des versions précédentes
+
+Deux previews utilisent directement ProfileScreen, sans ViewModel :
+- recherche vide, tous les projets, aucun favori (thème clair) ;
+- recherche "Kotlin", filtre favoris activé, deux projets favoris (thème sombre).
+
+## Capture d'écran
+
+![Capture de l'application](CaptureEcranV3.png)
